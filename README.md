@@ -65,6 +65,20 @@ Databases (dual-backend)
 
 ## Changelog
 
+### v2.1.1 — zero warnings + MudBlazor 9 (2026-12)
+
+- **G1 · warning sweep (60 → 0)**: all non-nullable members initialized
+  (CS8618/CS8625), dead fields removed (CS0169/CS0414), JS interop guarded
+  with `JSDisconnectedException`/`ObjectDisposedException` try/catch (BL0016),
+  redundant `StateHasChanged` in ErrorBoundary retry removed (BL0012).
+- **G2 · MudBlazor 8.3 → 9.17.0**: final deferred GA bump; compiles clean,
+  runtime smoke (`/`, `/upload`, `_content/MudBlazor/*` assets) all 200 with
+  zero component-parameter exceptions.
+- **G3 · regression guard**: `TreatWarningsAsErrors` on both projects — the
+  CI pipeline now fails on any new warning.
+- Architecture graphs regenerated ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+  534 nodes / 1093 edges).
+
 ### v2.1.0 — .NET 11 GA actually builds + modernized (2026-12)
 
 The "v2.0.0 .NET 11" upgrade had never compiled: restore failed (phantom

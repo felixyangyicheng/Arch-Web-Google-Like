@@ -1,7 +1,7 @@
 # 项目架构图（Google-Like / Blazor Web App on .NET 11）
 
 > 本文档由 [.NET CodeGraph 0.8.0](https://www.nuget.org/packages/CodeGraph)（Roslyn 语义图，
-> `dotnet tool install -g CodeGraph`）在提交 d35ef07 上生成的图数据汇编而成。
+> `dotnet tool install -g CodeGraph`）在提交 6d505ae（G1-G3 收尾后）上生成的图数据汇编而成。
 > 交互式 3D 依赖图见 [architecture/codegraph.html](architecture/codegraph.html)（浏览器打开），
 > 工具原始报告见 [architecture/codegraph-report.md](architecture/codegraph-report.md)。
 >
@@ -47,7 +47,7 @@ flowchart TB
     Apps --> Serilog -.-> Seq
 ```
 
-## 2. 静态类型依赖（CodeGraph：529 节点 / 1094 边）
+## 2. 静态类型依赖（CodeGraph：534 节点 / 1093 边）
 
 边统计：Calls 389 · Contains 285 · DependsOn 194 · References 186 · Inherits 7 · Covers 12
 
