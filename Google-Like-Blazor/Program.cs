@@ -1,9 +1,6 @@
-﻿
-using Blazored.LocalStorage;
 using Google_Like_Blazor.Data;
 
 using Microsoft.AspNetCore.ResponseCompression;
-using Microsoft.Extensions.Configuration;
 using Serilog;
 
 namespace Google_Like_Blazor;
@@ -17,8 +14,6 @@ public class Program
         builder.Configuration.GetSection("MongoDatabase"));
         builder.Services.Configure<PgConnectionModel>(
             builder.Configuration.GetSection("PostgresDatabase"));
-        builder.Services.Configure<RedisConfig>(
-            builder.Configuration.GetSection("RedisConfig"));
         builder.Services.AddControllers();
         // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
         builder.Services.AddEndpointsApiExplorer();
@@ -29,10 +24,6 @@ public class Program
         builder.Services.AddSingleton<MemoryCacheConfig>();
         builder.Services.AddSingleton<PdfTextCache>();
         builder.Services.AddScoped<RepositoryCache>();
-
-
-        builder.Services.AddSingleton<MyRedisCache>();
-        builder.Services.AddBlazoredLocalStorage();
 
         // Add services to the container.
         builder.Services.AddRazorPages();
@@ -101,4 +92,3 @@ public class Program
         app.Run();
     }
 }
-

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace Google_Like_Blazor.Utils;
@@ -50,10 +49,7 @@ public class PdfTextCache
     public void Remove(string fileId) => _cache.Remove(fileId);
 
     /// <summary>Total entries currently cached.</summary>
-    public int Count => ((ConcurrentDictionary<object, object?>)
-        typeof(MemoryCache).GetField("_entries",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?
-        .GetValue(_cache) ?? new ConcurrentDictionary<object, object?>()).Count;
+    public int Count => _cache.Count;
 }
 
 /// <summary>Configuration for <see cref="PdfTextCache"/>.</summary>

@@ -15,7 +15,6 @@ global using Google_Like_Blazor.Components;
 global using Google_Like_Blazor.Utils;
 
 global using Microsoft.Extensions.Caching.Memory;
-global using StackExchange.Redis;
 global using UglyToad.PdfPig;
 global using UglyToad.PdfPig.Content;
 global using Color = MudBlazor.Color;
