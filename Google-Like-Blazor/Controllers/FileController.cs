@@ -1,5 +1,8 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Mvc;
+// Global using Microsoft.AspNetCore.Components brings in Components.RouteAttribute;
+// disambiguate so [Route] on controllers means the MVC attribute.
+using RouteAttribute = Microsoft.AspNetCore.Mvc.RouteAttribute;
 
 namespace Google_Like_Blazor.Controllers
 {

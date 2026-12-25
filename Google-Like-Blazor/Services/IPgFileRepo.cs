@@ -23,6 +23,7 @@ public interface IPgFileRepo
     Task<List<FileViewModel>> SearchInContentParallel(string keyword);
     Task<List<FileViewModel>> SearchInContentParallelDeep(string keyword);
     Task<List<FileViewModel>> SearchInContentTaskWhenAll(string keyword);
-    IAsyncEnumerable<FileViewModel> SearchInContentAsyncEnum(string keyword);
+    IAsyncEnumerable<FileViewModel> SearchInContentAsyncEnum(string keyword,
+        System.Threading.CancellationToken ct = default);
     Task<List<FileViewModel>> SearchInFileName(string keyword);
 }

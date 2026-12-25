@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.AspNetCore.Components;
 
 namespace Google_Like_Blazor.Components
@@ -15,6 +15,14 @@ namespace Google_Like_Blazor.Components
             /// </summary>
             [Parameter]
             public EventCallback<string> OnSearchChanged { get; set; }
+
+            // Manual bind: @bind-value:event="oninput" + @oninput on the same element
+            // is a Razor error (RZ10008). @value + @oninput gives per-keystroke updates.
+            private async Task OnInputAsync(ChangeEventArgs e)
+            {
+                SearchTerm = e.Value?.ToString() ?? string.Empty;
+                await OnSearchChanged.InvokeAsync(SearchTerm);
+            }
 
         
 
