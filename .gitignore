@@ -397,3 +397,6 @@ FodyWeavers.xsd
 # JetBrains Rider
 *.sln.iml
 /Google-Like-Blazor/appsettings.Development.json
+
+# .NET CodeGraph tool database (regenerable: codegraph index --solution Google-Like.sln)
+.codegraph/

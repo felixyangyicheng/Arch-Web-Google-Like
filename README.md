@@ -6,7 +6,8 @@ Projet Mii M2 Architecture Web — Full-text PDF search engine built with Blazor
 
 ```bash
 docker compose up -d
-# → MongoDB on :27017, PostgreSQL on :5432, App on :8080-8082, Caddy LB on :3000
+# → MongoDB on :27017, PostgreSQL on :5432, Caddy LB on :3000
+#   (the app runs as 3 replicas of one image, only reachable through Caddy)
 ```
 
 Upload PDF/DOC files via the **/upload** page (click G icon → Upload), then search across their text content on the home page.
@@ -19,19 +20,22 @@ Upload PDF/DOC files via the **/upload** page (click G icon → Upload), then se
 Browser (SignalR)
     │
     ▼
-Blazor Server (.NET 11 Preview 5)
+Blazor Web App (.NET 11 GA, Interactive Server)
 ├── Pages/Index.razor       — Search UI + performance benchmarking
 ├── Components/UploadGeneric — Drag & drop file upload
 ├── Controllers/FileController — REST file download (/api/file/{id})
 ├── Services/FileService.cs  — MongoDB full-text search engine
 ├── Services/PgFileService.cs — PostgreSQL 18 full-text search engine
-└── Caching: PdfTextCache (MemoryCache) + RepositoryCache
+├── /health — real health checks (Mongo ping + PG SELECT 1) for Caddy
+└── Caching: PdfTextCache (MemoryCache, byte-bounded) + RepositoryCache
     │
     ▼
 Databases (dual-backend)
 ├── MongoDB    (collection: "files")  — byte[] documents + GridFS (planned)
 └── PostgreSQL (table: "files")       — tsvector + GIN + pg_trgm full-text engine
 ```
+
+📐 Dependency graphs (runtime + static type graph + interactive 3D): [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
 ### Search Strategies
 
@@ -60,6 +64,49 @@ Databases (dual-backend)
 ---
 
 ## Changelog
+
+### v2.1.0 — .NET 11 GA actually builds + modernized (2026-12)
+
+The "v2.0.0 .NET 11" upgrade had never compiled: restore failed (phantom
+`MongoDB.Driver.GridFS 3.2.1`) and 6 latent compile errors hid behind it.
+Fixed step-by-step, one commit per step (A–F):
+
+- **A · dependencies**: dropped GridFS 3.x (merged into MongoDB.Driver), NU1510
+  `Caching.Memory`, unused+preview `AspNetCore.OpenApi` (high-severity
+  Microsoft.OpenApi GHSA-v5pm-xwqc-g5wc) and unused `FreeSpire.Doc`; removed
+  `LangVersion=preview` (GA SDK 11.0.100); bumped Swashbuckle 11.0.1,
+  MongoDB.Driver 3.14.2, Npgsql 11.0.0, Serilog.AspNetCore 11.0.1, PdfPig 0.1.16…
+  All NU1102/NU1510/NU1603/NU19xx warnings cleared.
+- **B · compile errors**: `System.Text` global using, MVC/Components `Route`
+  ambiguity, `SearchBarItem` duplicate `@oninput` (kept per-keystroke debounce),
+  `IPgFileRepo` streaming signature, `Icons.Sharp` → `Icons.Material`.
+- **C · tests + dead code**: recreated `Google-Like-Blazor.Test` (sln referenced
+  it since it was deleted) — 17 xunit tests for cache/evolution/highlighting;
+  purged FileListComponent, FileLibrary, WeatherForecast*, CacheService,
+  MyRedisCache (+ Redis/Blazored packages).
+- **D · .NET 11 modernization**: classic `/_Host` ServerSideBlazor → **Blazor
+  Web App** (`MapRazorComponents<App>` + InteractiveServer); `MongoClient`
+  singleton (was per-scope); Swagger dev-only; `/health` now pings Mongo+PG;
+  response compression actually enabled (middleware was missing); PDF cache
+  bounded by **bytes**; sentence `Regex` compiled once per search with
+  `NonBacktracking`, shared via new `SearchHighlighter`; FileController ETag
+  cached; PG schema DDL moved out of the constructor (was blocking DI and
+  crashing when PG briefly down); fixed `MudDialogProvider DisableBackdropClick`
+  runtime crash left from the MudBlazor 6→8 jump.
+- **E · logging**: added `Serilog.Sinks.File` + `Serilog.Sinks.Seq` — appsettings
+  configured both sinks but only Console was shipped, so file/Seq logging was
+  silently dead.
+- **F · DevOps**: Dockerfile → .NET 11 GA images + layer caching + Release +
+  correct `ASPNETCORE_URLS`; compose: pinned mongo:8/caddy:2, mongo healthcheck
+  + volume, single `gl-blzapp` service with `replicas: 3` (was 3× identical
+  builds + legacy `links`); Caddy → `reverse_proxy gl-blzapp:8080`; real CI
+  (restore/build/test on every push, docker push on release) replacing the
+  fully-commented workflow.
+- **Tooling**: PyPI `codegraph` does **not** parse C# (empty graph). Installed
+  the Roslyn-based .NET `CodeGraph` global tool (v0.8.0); it indexes this
+  solution (529 nodes / 1094 edges) and generates the graphs in
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) + interactive
+  [codegraph.html](docs/architecture/codegraph.html).
 
 ### v2.0.0 — .NET 11 + PostgreSQL 18 + Full-text Engine (2025-06)
 
