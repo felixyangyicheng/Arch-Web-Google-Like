@@ -1,8 +1,7 @@
-version: '1'
 services:
 
   gl-mongo:
-    image: mongo
+    image: mongo:8            # pinned (was floating :latest)
     restart: always
     container_name: gl-mongo
     environment:
@@ -12,6 +11,14 @@ services:
       - 27017
     ports:
       - '27017:27017'
+    volumes:
+      - mongodata:/data/db    # persistence (was: data lost on container recreation)
+    healthcheck:
+      test: ["CMD", "mongosh", "-u", "root", "-p", "123456", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   gl-postgres:
     image: postgres:16-alpine
@@ -33,74 +40,36 @@ services:
       timeout: 5s
       retries: 5
 
-  gl-blzapp1:
+  # One build, 3 replicas behind Caddy (previously the same Dockerfile was built 3 times
+  # as gl-blzapp1/2/3 with legacy `links`).
+  gl-blzapp:
     build: ./Google-Like-Blazor/
     restart: always
-    container_name: gl-blzapp1
+    deploy:
+      replicas: 3
     depends_on:
       gl-mongo:
-        condition: service_started
+        condition: service_healthy
       gl-postgres:
         condition: service_healthy
     environment:
-        - Logging__Loglevel__Default=Debug
-        - Logging__Loglevel__Microsoft.AspNetCore=Debug
-        - ASPNETCORE_URLS=http://+:80
-    ports: 
-      - '8080:80'
-    links:
-      - gl-mongo
-      - gl-postgres
-
-  gl-blzapp2:
-    build: ./Google-Like-Blazor/
-    restart: always
-    container_name: gl-blzapp2
-    depends_on:
-      gl-mongo:
-        condition: service_started
-      gl-postgres:
-        condition: service_healthy
-    environment:
-        - Logging__Loglevel__Default=Debug
-        - Logging__Loglevel__Microsoft.AspNetCore=Debug
-        - ASPNETCORE_URLS=http://+:80
-    ports: 
-      - '8081:80'
-    links:
-      - gl-mongo
-      - gl-postgres
-
-  gl-blzapp3:
-    build: ./Google-Like-Blazor/
-    restart: always
-    container_name: gl-blzapp3
-    depends_on:
-      gl-mongo:
-        condition: service_started
-      gl-postgres:
-        condition: service_healthy
-    environment:
-        - Logging__Loglevel__Default=Debug
-        - Logging__Loglevel__Microsoft.AspNetCore=Debug
-        - ASPNETCORE_URLS=http://+:80
-    ports: 
-      - '8082:80'
-    links:
-      - gl-mongo
-      - gl-postgres
+      - Logging__LogLevel__Default=Information
+      - Logging__LogLevel__Microsoft.AspNetCore=Warning
+    expose:
+      - '8080'
 
   gl-caddy:
-    image: caddy
+    image: caddy:2            # pinned (was floating :latest)
     restart: always
     container_name: gl-caddy
-    environment:
-      - name=value
+    depends_on:
+      gl-blzapp:
+        condition: service_started
     volumes:
-      - ./caddy:/etc/caddy/
+      - ./caddy:/etc/caddy:ro
     ports:
-     - 3000:80
-     - 8843:8843
+      - '3000:80'
 
 volumes:
   pgdata:
+  mongodata:

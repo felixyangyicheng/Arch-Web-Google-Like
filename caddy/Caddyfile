@@ -1,5 +1,7 @@
 :80 {
-    reverse_proxy gl-blzapp1:80 gl-blzapp2:80 gl-blzapp3:80 {
+    # Single compose service, 3 replicas: Docker DNS returns every task IP and
+    # Caddy load-balances across them (round_robin + active health via /health).
+    reverse_proxy gl-blzapp:8080 {
         lb_policy round_robin
         health_uri /health
         health_interval 10s
