@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.Options;
 using Microsoft.JSInterop;
@@ -15,16 +15,16 @@ namespace Google_Like_Blazor.Components
         [Inject] PdfTextCache _textCache { get; set; } = null!;
 
         [Inject] IFileReaderService fileReaderService { get; set; } = null!;
-        [Inject] NavigationManager _navi { get; set; }
-        [Inject] IDialogService DialogService { get; set; }
-        [Inject] ISnackbar Snackbar { get; set; }
-        [Inject] IJSRuntime _jsRuntime { get; set; }
-        [Inject] public IConfiguration _config { get; set; }
+        [Inject] NavigationManager _navi { get; set; } = null!;
+        [Inject] IDialogService DialogService { get; set; } = null!;
+        [Inject] ISnackbar Snackbar { get; set; } = null!;
+        [Inject] IJSRuntime _jsRuntime { get; set; } = null!;
+        [Inject] public IConfiguration _config { get; set; } = null!;
 
-        public IEnumerable<IFileReference> files { get; set; }
+        public IEnumerable<IFileReference> files { get; set; } = Array.Empty<IFileReference>();
         [Parameter]
         public EventCallback<bool> OnUploadCompleted { get; set; }
-        [Parameter] public string SelectedProject { get; set; }
+        [Parameter] public string SelectedProject { get; set; } = string.Empty;
         [Parameter] public int SelectedProjectId { get; set; }
 
         [Inject] protected Microsoft.AspNetCore.Hosting.IWebHostEnvironment? HostEnvironment { get; set; } //获取IWebHostEnvironment
@@ -51,7 +51,6 @@ namespace Google_Like_Blazor.Components
             public bool Uploaded { get; set; } = false;
             public bool Deleted { get; set; }
         }
-        private ElementReference inputTypeFileElement;
 
         protected List<PdfUploadModel> PdfUploadModels { get; set; } = new List<PdfUploadModel>();
 
@@ -183,9 +182,16 @@ namespace Google_Like_Blazor.Components
         {
             if (!firstRender) return;
 
-            module = await _jsRuntime.InvokeAsync<IJSObjectReference>("import", "./Components/UploadGenericFile.razor.js");
-            wrapper = DotNetObjectReference.Create(this);
-            dropInstance = await module.InvokeAsync<IJSObjectReference>("init", wrapper, UploadElement, inputFile!.Element);
+            try
+            {
+                module = await _jsRuntime.InvokeAsync<IJSObjectReference>("import", "./Components/UploadGenericFile.razor.js");
+                wrapper = DotNetObjectReference.Create(this);
+                dropInstance = await module.InvokeAsync<IJSObjectReference>("init", wrapper, UploadElement, inputFile!.Element);
+            }
+            catch (JSDisconnectedException)
+            {
+                // Browser disconnected before interop completed; nothing to wire up.
+            }
         }
         /// <summary>
         /// ⚡ Pre-extract and cache PDF text at upload time.
@@ -223,8 +229,13 @@ namespace Google_Like_Blazor.Components
         {
             if (dropInstance != null)
             {
-                await dropInstance.InvokeVoidAsync("dispose");
-                await dropInstance.DisposeAsync();
+                try
+                {
+                    await dropInstance.InvokeVoidAsync("dispose");
+                    await dropInstance.DisposeAsync();
+                }
+                catch (JSDisconnectedException) { /* circuit already down */ }
+                catch (ObjectDisposedException) { /* JS module already gone */ }
             }
 
             if (wrapper != null)
@@ -234,7 +245,12 @@ namespace Google_Like_Blazor.Components
 
             if (module != null)
             {
-                await module.DisposeAsync();
+                try
+                {
+                    await module.DisposeAsync();
+                }
+                catch (JSDisconnectedException) { }
+                catch (ObjectDisposedException) { }
             }
         }
         #endregion

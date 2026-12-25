@@ -9,7 +9,7 @@ namespace Google_Like_Blazor.Components
             /// <summary>
             /// chaine de caractère de recherche
             /// </summary>
-            public string SearchTerm { get; set; }
+            public string SearchTerm { get; set; } = string.Empty;
             /// <summary>
             /// Parametre: notification de chaine de caractère de recherche
             /// </summary>
@@ -29,4 +29,3 @@ namespace Google_Like_Blazor.Components
     }
 
 }
-

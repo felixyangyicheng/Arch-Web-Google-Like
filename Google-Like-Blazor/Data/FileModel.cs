@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 
 namespace Google_Like_Blazor.Data
@@ -7,10 +7,9 @@ namespace Google_Like_Blazor.Data
 	{
         [BsonId]
         [BsonRepresentation(BsonType.ObjectId)]
-        public string Id { get; set; }
-        public string FileName { get; set; }
-        public string Type { get; set; }
-        public byte[] Content { get; set; }
+        public string Id { get; set; } = string.Empty;
+        public string FileName { get; set; } = string.Empty;
+        public string Type { get; set; } = string.Empty;
+        public byte[] Content { get; set; } = Array.Empty<byte>();
     }
 }
-

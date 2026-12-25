@@ -1,4 +1,4 @@
-﻿@page "/"
+@page "/"
 @implements IDisposable
 
 <MudText Typo="Typo.h4" GutterBottom="true">Search</MudText>
@@ -99,5 +99,7 @@
 </ErrorBoundary>
 
 @code {
-    private void Recover() => StateHasChanged();
+    // ErrorBoundary recovers on the next render pass and Blazor re-renders the component
+    // automatically after an event handler, so an explicit StateHasChanged is redundant (BL0012).
+    private void Recover() { }
 }
