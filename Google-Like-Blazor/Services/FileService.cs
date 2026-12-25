@@ -1,7 +1,4 @@
-﻿using System.Runtime.CompilerServices;
-using System.Text.RegularExpressions;
-using MongoDB.Driver;
-using UglyToad.PdfPig;
+using System.Runtime.CompilerServices;
 using Google_Like_Blazor.Utils;
 
 namespace Google_Like_Blazor.Services
@@ -13,11 +10,12 @@ namespace Google_Like_Blazor.Services
         private readonly PdfTextCache _textCache;
 
         public FileService(
+            MongoClient mongoClient,
             IOptions<ConnectionStringModel> dbSettings,
             ILogger<FileService> logger,
             PdfTextCache textCache)
         {
-            var mongoClient = new MongoClient(dbSettings.Value.ConnectionString);
+            // MongoClient is a process-wide singleton (connection pooling); this service just derives the collection handle.
             var mongoDatabase = mongoClient.GetDatabase(dbSettings.Value.DatabaseName);
             _collection = mongoDatabase.GetCollection<FileModel>(dbSettings.Value.ThreedCollectionName);
             _logger = logger;
@@ -88,19 +86,21 @@ namespace Google_Like_Blazor.Services
         // ── Full-text search strategies ───────────────────────────
         // ⚡ All methods use GetPagesText() which caches extracted text per file.
         //    First search parses the PDF; subsequent searches hit the cache.
+        // ⚡ The sentence Regex is compiled once per search, not per page.
 
         /// <summary>Sequential search — simplest, slowest for large collections.</summary>
         public async Task<List<FileViewModel>> SearchInContent(string keyword)
         {
             var result = new List<FileViewModel>();
             var list = await _collection.Find(x => x.Type.Contains("pdf")).ToListAsync();
+            var sentenceRegex = SearchHighlighter.BuildSentenceRegex(keyword);
 
             foreach (var item in list)
             {
                 var sb = new StringBuilder();
                 var pages = GetPagesText(item);
                 for (int i = 0; i < pages.Length; i++)
-                    SearchPage(pages[i], i + 1, keyword, sb);
+                    SearchHighlighter.SearchPage(pages[i], i + 1, keyword, sb, sentenceRegex);
 
                 var vm = ToViewModel(item, sb.ToString());
                 if (Matches(vm, keyword)) result.Add(vm);
@@ -113,13 +113,14 @@ namespace Google_Like_Blazor.Services
         {
             var result = new List<FileViewModel>();
             var list = await _collection.Find(x => x.Type.Contains("pdf")).ToListAsync();
+            var sentenceRegex = SearchHighlighter.BuildSentenceRegex(keyword);
 
             await Parallel.ForEachAsync(list, async (item, ct) =>
             {
                 var sb = new StringBuilder();
                 var pages = GetPagesText(item);
                 for (int i = 0; i < pages.Length; i++)
-                    SearchPage(pages[i], i + 1, keyword, sb);
+                    SearchHighlighter.SearchPage(pages[i], i + 1, keyword, sb, sentenceRegex);
 
                 var vm = ToViewModel(item, sb.ToString());
                 if (Matches(vm, keyword))
@@ -130,21 +131,22 @@ namespace Google_Like_Blazor.Services
 
         /// <summary>
         /// Nested parallelism: Parallel.ForEachAsync across files,
-        /// then Parallel.ForEach across pages within each file.
+        /// then Parallel.For across pages within each file.
         /// </summary>
         public async Task<List<FileViewModel>> SearchInContentParelleDeep2(string keyword)
         {
             var result = new List<FileViewModel>();
             var list = await _collection.Find(x => x.Type.Contains("pdf")).ToListAsync();
+            var sentenceRegex = SearchHighlighter.BuildSentenceRegex(keyword);
 
             await Parallel.ForEachAsync(list, async (item, ct) =>
             {
                 var sb = new StringBuilder();
                 var pages = GetPagesText(item);
-                // Inner parallelism across pages (no async — Parallel.ForEach is safe)
+                // Inner parallelism across pages (no async — Parallel.For is safe)
                 Parallel.For(0, pages.Length, i =>
                 {
-                    SearchPage(pages[i], i + 1, keyword, sb);
+                    SearchHighlighter.SearchPage(pages[i], i + 1, keyword, sb, sentenceRegex);
                 });
 
                 var vm = ToViewModel(item, sb.ToString());
@@ -159,6 +161,7 @@ namespace Google_Like_Blazor.Services
         {
             var result = new List<FileViewModel>();
             var fileList = await _collection.Find(x => x.Type.Contains("pdf")).ToListAsync();
+            var sentenceRegex = SearchHighlighter.BuildSentenceRegex(keyword);
 
             var tasks = fileList.Select(async item =>
             {
@@ -166,7 +169,7 @@ namespace Google_Like_Blazor.Services
                 var pages = GetPagesText(item);
                 var pageTasks = pages.Select((_, i) => Task.Run(() =>
                 {
-                    SearchPage(pages[i], i + 1, keyword, sb);
+                    SearchHighlighter.SearchPage(pages[i], i + 1, keyword, sb, sentenceRegex);
                 }));
                 await Task.WhenAll(pageTasks);
 
@@ -187,6 +190,7 @@ namespace Google_Like_Blazor.Services
             [EnumeratorCancellation] CancellationToken ct = default)
         {
             var list = await _collection.Find(x => x.Type.Contains("pdf")).ToListAsync(ct);
+            var sentenceRegex = SearchHighlighter.BuildSentenceRegex(keyword);
 
             foreach (var item in list)
             {
@@ -196,7 +200,7 @@ namespace Google_Like_Blazor.Services
                 for (int i = 0; i < pages.Length; i++)
                 {
                     ct.ThrowIfCancellationRequested();
-                    SearchPage(pages[i], i + 1, keyword, sb);
+                    SearchHighlighter.SearchPage(pages[i], i + 1, keyword, sb, sentenceRegex);
                 }
 
                 var vm = ToViewModel(item, sb.ToString());
@@ -221,20 +225,6 @@ namespace Google_Like_Blazor.Services
             var pages = pdf.GetPages().Select(p => p.Text).ToArray();
             _textCache.Set(item.Id, pages);
             return pages;
-        }
-
-        private static void SearchPage(string pageText, int pageNumber, string keyword, StringBuilder sb)
-        {
-            var r = new Regex(@"[^.!?;]*" + Regex.Escape(keyword) + @"[^.!?;]*",
-                RegexOptions.IgnoreCase);
-            var matches = r.Matches(pageText);
-            foreach (Match m in matches)
-            {
-                var cleaned = Regex.Replace(m.Value, keyword,
-                    $"<span class='keyword'>{keyword}</span>", RegexOptions.IgnoreCase);
-                sb.Append("<p> [page ").Append(pageNumber)
-                  .Append("] << ").Append(cleaned).Append(" >> </p>");
-            }
         }
 
         private static FileViewModel ToViewModel(FileModel item, string preview) => new()

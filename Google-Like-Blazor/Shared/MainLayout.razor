@@ -1,10 +1,12 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
 
 <MudThemeProvider />
+@* DisableBackdropClick was removed from MudDialogProvider in MudBlazor 8; passing it threw
+   "does not have a property matching the name" at runtime on every page load.
+   Backdrop-close behaviour is now controlled per-dialog via DialogOptions.CloseOnClickOverlay. *@
 <MudDialogProvider FullWidth="true"
                    MaxWidth="MaxWidth.Large"
                    CloseButton="true"
-                   DisableBackdropClick="true"
                    Position="DialogPosition.Center"
                    CloseOnEscapeKey="true" />
 <MudSnackbarProvider />

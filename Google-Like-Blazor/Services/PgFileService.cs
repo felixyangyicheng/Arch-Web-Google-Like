@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using System.Text.RegularExpressions;
 using Google_Like_Blazor.Data;
 using Google_Like_Blazor.Utils;
 using Npgsql;
@@ -27,23 +26,34 @@ public class PgFileService : IPgFileRepo
         _connectionString = pgSettings.Value.ConnectionString;
         _logger = logger;
         _textCache = textCache;
-        EnsureSchemaCreated();
+        // Schema DDL no longer runs synchronously in the constructor (it blocked DI
+        // resolution and crashed the app whenever PostgreSQL was briefly unavailable).
+        // EnsureSchemaAsync() runs once, lazily and asynchronously, before the first query.
     }
 
     // ── Schema bootstrap (PostgreSQL 18 features) ──────────────────
 
-    private void EnsureSchemaCreated()
+    private static readonly SemaphoreSlim SchemaGate = new(1, 1);
+    private static int _schemaReady;
+
+    private static async Task EnsureSchemaCoreAsync(string connectionString, CancellationToken ct)
     {
-        using var conn = new NpgsqlConnection(_connectionString);
-        conn.Open();
+        if (Volatile.Read(ref _schemaReady) != 0) return;
+        await SchemaGate.WaitAsync(ct);
+        try
+        {
+            if (_schemaReady != 0) return;
 
-        // pg_trgm extension enables GIN-accelerated ILIKE/LIKE for fast filename search
-        using var extCmd = conn.CreateCommand();
-        extCmd.CommandText = "CREATE EXTENSION IF NOT EXISTS pg_trgm";
-        extCmd.ExecuteNonQuery();
+            await using var conn = new NpgsqlConnection(connectionString);
+            await conn.OpenAsync(ct);
 
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = $"""
+            // pg_trgm extension enables GIN-accelerated ILIKE/LIKE for fast filename search
+            await using var extCmd = conn.CreateCommand();
+            extCmd.CommandText = "CREATE EXTENSION IF NOT EXISTS pg_trgm";
+            await extCmd.ExecuteNonQueryAsync(ct);
+
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = $"""
             CREATE TABLE IF NOT EXISTS {TableName} (
                 Id            TEXT PRIMARY KEY,
                 FileName      TEXT NOT NULL,
@@ -68,13 +78,24 @@ public class PgFileService : IPgFileRepo
             CREATE INDEX IF NOT EXISTS idx_files_uploaded
                 ON {TableName} (UploadedAt DESC);
             """;
-        cmd.ExecuteNonQuery();
+            await cmd.ExecuteNonQueryAsync(ct);
+
+            Volatile.Write(ref _schemaReady, 1);
+        }
+        finally
+        {
+            SchemaGate.Release();
+        }
     }
+
+    private Task EnsureSchemaAsync(CancellationToken ct = default) =>
+        EnsureSchemaCoreAsync(_connectionString, ct);
 
     // ── CRUD ──────────────────────────────────────────────────────
 
     public async Task<bool> CreateAsync(PgFileModel obj)
     {
+        await EnsureSchemaAsync();
         // Pre-extract PDF text at upload time → populates ExtractedText + tsvector
         var extracted = ExtractAndCacheText(obj);
 
@@ -101,6 +122,7 @@ public class PgFileService : IPgFileRepo
     /// </summary>
     public async Task<bool> UpsertAsync(PgFileModel obj)
     {
+        await EnsureSchemaAsync();
         var extracted = ExtractAndCacheText(obj);
 
         await using var conn = new NpgsqlConnection(_connectionString);
@@ -135,6 +157,7 @@ public class PgFileService : IPgFileRepo
 
     public async Task<PgFileModel?> GetAsync(string id)
     {
+        await EnsureSchemaAsync();
         await using var conn = new NpgsqlConnection(_connectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
@@ -146,6 +169,7 @@ public class PgFileService : IPgFileRepo
 
     public async Task<PgFileModel?> GetByNameAsync(string name)
     {
+        await EnsureSchemaAsync();
         await using var conn = new NpgsqlConnection(_connectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
@@ -157,6 +181,7 @@ public class PgFileService : IPgFileRepo
 
     public async Task RemoveAsync(string id)
     {
+        await EnsureSchemaAsync();
         _textCache.Remove(id);
         await using var conn = new NpgsqlConnection(_connectionString);
         await conn.OpenAsync();
@@ -168,6 +193,7 @@ public class PgFileService : IPgFileRepo
 
     public async Task<bool> UpdateAsync(string id, PgFileModel obj)
     {
+        await EnsureSchemaAsync();
         _textCache.Remove(id);
         var extracted = ExtractAndCacheText(obj);
         await using var conn = new NpgsqlConnection(_connectionString);
@@ -272,6 +298,7 @@ public class PgFileService : IPgFileRepo
     private async Task<List<FileViewModel>> FullTextSearchAsync(string keyword,
         CancellationToken ct = default)
     {
+        await EnsureSchemaAsync(ct);
         await using var conn = new NpgsqlConnection(_connectionString);
         await conn.OpenAsync(ct);
         await using var cmd = conn.CreateCommand();
@@ -311,16 +338,16 @@ public class PgFileService : IPgFileRepo
     /// </summary>
     private List<FileViewModel> HighlightResults(List<FileViewModel> items, string keyword)
     {
+        var sentenceRegex = SearchHighlighter.BuildSentenceRegex(keyword);
         foreach (var item in items)
         {
             var sb = new StringBuilder();
-            string text;
 
             // Try PdfTextCache first, fall back to PdfPig
             if (_textCache.TryGet(item.Id, out var pages))
             {
                 for (int i = 0; i < pages.Length; i++)
-                    SearchPageHighlight(pages[i], i + 1, keyword, sb);
+                    SearchHighlighter.SearchPage(pages[i], i + 1, keyword, sb, sentenceRegex);
             }
             else if (item.Content is { Length: > 0 })
             {
@@ -330,7 +357,7 @@ public class PgFileService : IPgFileRepo
                     var pgs = pdf.GetPages().Select(p => p.Text).ToArray();
                     _textCache.Set(item.Id, pgs);
                     for (int i = 0; i < pgs.Length; i++)
-                        SearchPageHighlight(pgs[i], i + 1, keyword, sb);
+                        SearchHighlighter.SearchPage(pgs[i], i + 1, keyword, sb, sentenceRegex);
                 }
                 catch { /* not a valid PDF */ }
             }
@@ -344,23 +371,10 @@ public class PgFileService : IPgFileRepo
         ).ToList();
     }
 
-    private static void SearchPageHighlight(string pageText, int pageNumber, string keyword, StringBuilder sb)
-    {
-        var r = new Regex(@"[^.!?;]*" + Regex.Escape(keyword) + @"[^.!?;]*",
-            RegexOptions.IgnoreCase);
-        var matches = r.Matches(pageText);
-        foreach (Match m in matches)
-        {
-            var cleaned = Regex.Replace(m.Value, keyword,
-                $"<span class='keyword'>{keyword}</span>", RegexOptions.IgnoreCase);
-            sb.Append("<p> [page ").Append(pageNumber)
-              .Append("] << ").Append(cleaned).Append(" >> </p>");
-        }
-    }
-
     private async Task<List<PgFileModel>> QueryToListAsync(string sql,
         params (string Name, object Value)[] parameters)
     {
+        await EnsureSchemaAsync();
         var result = new List<PgFileModel>();
         await using var conn = new NpgsqlConnection(_connectionString);
         await conn.OpenAsync();

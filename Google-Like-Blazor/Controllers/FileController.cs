@@ -10,10 +10,14 @@ namespace Google_Like_Blazor.Controllers
     [ApiController]
     public class FileController : ControllerBase
     {
-        private readonly ILogger<FileController> _logger;
-        private readonly IFileRepo _fileRepo;
+    private readonly ILogger<FileController> _logger;
+    private readonly IFileRepo _fileRepo;
 
-        public FileController(ILogger<FileController> logger, IFileRepo fileRepo)
+    // SHA256 over the full PDF body is not free; cache the computed ETag per file id
+    // (content is immutable per id; entries slide out after 2h of no access).
+    private static readonly MemoryCache EtagCache = new(new MemoryCacheOptions { SizeLimit = 2048 });
+
+    public FileController(ILogger<FileController> logger, IFileRepo fileRepo)
         {
             _logger = logger;
             _fileRepo = fileRepo;
@@ -38,8 +42,16 @@ namespace Google_Like_Blazor.Controllers
                 if (db == null)
                     return NotFound($"File {fileId} not found");
 
-                // ETag based on content hash (fast, avoids re-sending unchanged files)
-                var etag = ComputeETag(db.Content);
+                // ETag based on content hash (cached; avoids re-hashing on every download)
+                if (!EtagCache.TryGetValue(fileId, out string? etag))
+                {
+                    etag = ComputeETag(db.Content);
+                    EtagCache.Set(fileId, etag, new MemoryCacheEntryOptions
+                    {
+                        Size = 1,
+                        SlidingExpiration = TimeSpan.FromHours(2)
+                    });
+                }
                 Response.Headers.ETag = etag;
 
                 // Check If-None-Match for 304
