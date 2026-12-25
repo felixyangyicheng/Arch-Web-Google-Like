@@ -26,6 +26,7 @@ Blazor Web App (.NET 11 GA, Interactive Server)
 ├── Controllers/FileController — REST file download (/api/file/{id})
 ├── Services/FileService.cs  — MongoDB full-text search engine
 ├── Services/PgFileService.cs — PostgreSQL 18 full-text search engine
+├── Utils/WordTextExtractor — .docx (Open XML SDK, MIT) + legacy .doc (b2xtranslator, BSD-3)
 ├── /health — real health checks (Mongo ping + PG SELECT 1) for Caddy
 └── Caching: PdfTextCache (MemoryCache, byte-bounded) + RepositoryCache
     │
@@ -64,6 +65,27 @@ Databases (dual-backend)
 ---
 
 ## Changelog
+
+### v2.2.0 — Word content is now searchable (2026-12)
+
+- **Problem**: uploads accepted `.pdf, .doc`, but text extraction was PDF-only —
+  a `.doc` was findable by *filename* only (this is also why the old
+  `FreeSpire.Doc` reference was dead code; see v2.1.0/step A).
+- **New `Utils/WordTextExtractor`** (header-sniffing, never throws to callers):
+  - `.docx` (zip "PK" header) → **DocumentFormat.OpenXml 3.5.1** (MIT);
+    paragraphs *and* table cells become search text.
+  - legacy `.doc` (OLE `D0 CF 11 E0` header) → **GHSoftware.WordDocTextExtractor
+    1.0.4** (b2xtranslator port, BSD-3) — NPOI 2.x dropped its HWPF module, so it
+    is not usable for this; extractor is file-based, payload is buffered to a
+    short-lived temp file.
+  - Both return a single "page" so the existing page-based highlight pipeline,
+    `PdfTextCache` and PG `ExtractedText`/tsvector columns work unchanged.
+- Wired into all extraction points: upload pre-warm (`UploadGenericFile`),
+  Mongo search (`FileService.GetPagesText` + type filter now
+  `pdf || word`), PG write path (`ExtractAndCacheText`), PG highlight fallback
+  and PG filename search (`Type ILIKE '%word%'` included).
+- Tests: 13 new cases incl. a real-world `sample.docx` produced by python-docx
+  (30/30 total pass); app smoke test unaffected.
 
 ### v2.1.1 — zero warnings + MudBlazor 9 (2026-12)
 

@@ -30,6 +30,10 @@
     <PackageReference Include="PdfPig" Version="0.1.16" />
     <!-- Microsoft.Extensions.Caching.Memory removed (NU1510): part of the ASP.NET Core shared framework -->
     <PackageReference Include="Npgsql" Version="11.0.0" />
+    <!-- Word text extraction (H): .docx via Open XML SDK (MIT); legacy .doc (Word 97-2003)
+         via b2xtranslator port (BSD-3). NPOI 2.x dropped its HWPF module, so it is not usable here. -->
+    <PackageReference Include="DocumentFormat.OpenXml" Version="3.5.1" />
+    <PackageReference Include="GHSoftware.WordDocTextExtractor" Version="1.0.4" />
   </ItemGroup>
 
 </Project>

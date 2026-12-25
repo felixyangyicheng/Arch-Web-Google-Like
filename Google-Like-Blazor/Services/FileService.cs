@@ -62,7 +62,7 @@ namespace Google_Like_Blazor.Services
         public async Task<List<FileModel>> SearchByNameAsync(string name) =>
             await _collection.Find(x =>
                 x.FileName.ToLowerInvariant().Contains(name.ToLowerInvariant()) &&
-                x.Type.Contains("pdf")
+                (x.Type.Contains("pdf") || x.Type.Contains("word"))
             ).ToListAsync();
 
         public async Task<List<FileViewModel>> SearchInFileName(string keyword)
@@ -70,7 +70,7 @@ namespace Google_Like_Blazor.Services
             _logger.LogInformation("SearchInFileName: {Keyword}", keyword);
             var list = await _collection.Find(x =>
                 x.FileName.ToLowerInvariant().Contains(keyword.ToLowerInvariant()) &&
-                x.Type.Contains("pdf")
+                (x.Type.Contains("pdf") || x.Type.Contains("word"))
             ).ToListAsync();
 
             return list.Select(x => new FileViewModel
@@ -92,7 +92,7 @@ namespace Google_Like_Blazor.Services
         public async Task<List<FileViewModel>> SearchInContent(string keyword)
         {
             var result = new List<FileViewModel>();
-            var list = await _collection.Find(x => x.Type.Contains("pdf")).ToListAsync();
+            var list = await _collection.Find(x => (x.Type.Contains("pdf") || x.Type.Contains("word"))).ToListAsync();
             var sentenceRegex = SearchHighlighter.BuildSentenceRegex(keyword);
 
             foreach (var item in list)
@@ -112,7 +112,7 @@ namespace Google_Like_Blazor.Services
         public async Task<List<FileViewModel>> SearchInContentParelle(string keyword)
         {
             var result = new List<FileViewModel>();
-            var list = await _collection.Find(x => x.Type.Contains("pdf")).ToListAsync();
+            var list = await _collection.Find(x => (x.Type.Contains("pdf") || x.Type.Contains("word"))).ToListAsync();
             var sentenceRegex = SearchHighlighter.BuildSentenceRegex(keyword);
 
             await Parallel.ForEachAsync(list, async (item, ct) =>
@@ -136,7 +136,7 @@ namespace Google_Like_Blazor.Services
         public async Task<List<FileViewModel>> SearchInContentParelleDeep2(string keyword)
         {
             var result = new List<FileViewModel>();
-            var list = await _collection.Find(x => x.Type.Contains("pdf")).ToListAsync();
+            var list = await _collection.Find(x => (x.Type.Contains("pdf") || x.Type.Contains("word"))).ToListAsync();
             var sentenceRegex = SearchHighlighter.BuildSentenceRegex(keyword);
 
             await Parallel.ForEachAsync(list, async (item, ct) =>
@@ -160,7 +160,7 @@ namespace Google_Like_Blazor.Services
         public async Task<List<FileViewModel>> SearchInContentTask(string keyword)
         {
             var result = new List<FileViewModel>();
-            var fileList = await _collection.Find(x => x.Type.Contains("pdf")).ToListAsync();
+            var fileList = await _collection.Find(x => (x.Type.Contains("pdf") || x.Type.Contains("word"))).ToListAsync();
             var sentenceRegex = SearchHighlighter.BuildSentenceRegex(keyword);
 
             var tasks = fileList.Select(async item =>
@@ -189,7 +189,7 @@ namespace Google_Like_Blazor.Services
             string keyword,
             [EnumeratorCancellation] CancellationToken ct = default)
         {
-            var list = await _collection.Find(x => x.Type.Contains("pdf")).ToListAsync(ct);
+            var list = await _collection.Find(x => (x.Type.Contains("pdf") || x.Type.Contains("word"))).ToListAsync(ct);
             var sentenceRegex = SearchHighlighter.BuildSentenceRegex(keyword);
 
             foreach (var item in list)
@@ -213,13 +213,21 @@ namespace Google_Like_Blazor.Services
 
         /// <summary>
         /// Get page texts for a file, from <see cref="PdfTextCache"/> if available,
-        /// otherwise extract via PdfPig and store in cache.
+        /// otherwise extract: Word payloads (.doc/.docx) via <see cref="WordTextExtractor"/>,
+        /// everything else via PdfPig; result is stored in cache.
         /// ⚡ Eliminates re-parsing PDFs — the single biggest search speedup.
         /// </summary>
         private string[] GetPagesText(FileModel item)
         {
             if (_textCache.TryGet(item.Id, out var cached))
                 return cached;
+
+            var wordPages = WordTextExtractor.TryExtractPages(item.Content, item.Type);
+            if (wordPages is not null)
+            {
+                _textCache.Set(item.Id, wordPages);
+                return wordPages;
+            }
 
             using var pdf = PdfDocument.Open(item.Content);
             var pages = pdf.GetPages().Select(p => p.Text).ToArray();

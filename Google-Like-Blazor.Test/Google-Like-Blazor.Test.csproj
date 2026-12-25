@@ -19,4 +19,9 @@
     <ProjectReference Include="..\Google-Like-Blazor\Google-Like-Blazor.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- real-world .docx fixture (generated with python-docx 1.2.0, Word-compatible OOXML) -->
+    <Content Include="Samples\sample.docx" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

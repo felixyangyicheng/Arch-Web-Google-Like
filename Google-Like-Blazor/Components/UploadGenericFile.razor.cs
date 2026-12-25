@@ -154,7 +154,7 @@ namespace Google_Like_Blazor.Components
                     await OnUploadCompleted.InvokeAsync(uploadCompleted);
                     Snackbar.Add($"{uploadElement.FileName} updated", Severity.Success);
                     // Pre-warm PDF text cache so first search is instant
-                    if (FileDto.Type.Contains("pdf"))
+                    if (FileDto.Type.Contains("pdf") || FileDto.Type.Contains("word"))
                         PreCachePdfText(FileDto);
                 }
             }
@@ -171,7 +171,7 @@ namespace Google_Like_Blazor.Components
                     await OnUploadCompleted.InvokeAsync(uploadCompleted);
                     Snackbar.Add($"{uploadElement.FileName} added", Severity.Success);
                     // Pre-warm PDF text cache so first search is instant
-                    if (FileDto.Type.Contains("pdf"))
+                    if (FileDto.Type.Contains("pdf") || FileDto.Type.Contains("word"))
                         PreCachePdfText(FileDto);
                 }
             }
@@ -194,7 +194,8 @@ namespace Google_Like_Blazor.Components
             }
         }
         /// <summary>
-        /// ⚡ Pre-extract and cache PDF text at upload time.
+        /// ⚡ Pre-extract and cache document text at upload time.
+        /// PDF goes through PdfPig, Word (.doc/.docx) through <see cref="WordTextExtractor"/>.
         /// The first search on this file will hit the cache instead of re-parsing the PDF.
         /// </summary>
         private void PreCachePdfText(FileModel file)
@@ -203,14 +204,19 @@ namespace Google_Like_Blazor.Components
             {
                 if (!_textCache.TryGet(file.Id, out _))
                 {
-                    using var pdf = UglyToad.PdfPig.PdfDocument.Open(file.Content);
-                    var pages = pdf.GetPages().Select(p => p.Text).ToArray();
-                    _textCache.Set(file.Id, pages);
+                    var pages = WordTextExtractor.TryExtractPages(file.Content, file.Type);
+                    if (pages is null && file.Type.Contains("pdf"))
+                    {
+                        using var pdf = UglyToad.PdfPig.PdfDocument.Open(file.Content);
+                        pages = pdf.GetPages().Select(p => p.Text).ToArray();
+                    }
+                    if (pages is not null)
+                        _textCache.Set(file.Id, pages);
                 }
             }
             catch
             {
-                // Not a valid PDF or extraction failed — don't block the upload
+                // Not a valid PDF/Word file or extraction failed — don't block the upload
             }
         }
 

@@ -213,7 +213,7 @@ public class PgFileService : IPgFileRepo
 
     public async Task<List<PgFileModel>> SearchByNameAsync(string name)
         => await QueryToListAsync(
-            $"SELECT Id, FileName, Type, Content FROM {TableName} WHERE FileName ILIKE @name AND Type LIKE '%pdf%' ORDER BY UploadedAt DESC",
+            $"SELECT Id, FileName, Type, Content FROM {TableName} WHERE FileName ILIKE @name AND (Type ILIKE '%pdf%' OR Type ILIKE '%word%') ORDER BY UploadedAt DESC",
             ("name", $"%{name}%"));
 
     public async Task<List<FileViewModel>> SearchInFileName(string keyword)
@@ -266,17 +266,28 @@ public class PgFileService : IPgFileRepo
     // ── Private helpers ───────────────────────────────────────────
 
     /// <summary>
-    /// Extract text from a PDF via PdfPig and store in PdfTextCache.
-    /// Returns the extracted text to be stored in the ExtractedText column.
+    /// Extract text from a PDF (PdfPig) or Word document (.docx OpenXml / .doc NPOI)
+    /// and store in PdfTextCache. Returns the extracted text for the ExtractedText column.
     /// </summary>
     private string ExtractAndCacheText(PgFileModel obj)
     {
-        if (string.IsNullOrEmpty(obj.Type) || !obj.Type.Contains("pdf"))
+        if (string.IsNullOrEmpty(obj.Type))
             return string.Empty;
 
         // Already cached? Use it.
         if (_textCache.TryGet(obj.Id, out var pages))
             return string.Join("\n", pages);
+
+        // Word payloads first (no-op for PDFs), then the PdfPig pipeline.
+        pages = WordTextExtractor.TryExtractPages(obj.Content, obj.Type);
+        if (pages is not null)
+        {
+            _textCache.Set(obj.Id, pages);
+            return string.Join("\n", pages);
+        }
+
+        if (!obj.Type.Contains("pdf"))
+            return string.Empty;
 
         try
         {
@@ -351,15 +362,23 @@ public class PgFileService : IPgFileRepo
             }
             else if (item.Content is { Length: > 0 })
             {
-                try
+                // Word payload? extract via OpenXml/NPOI; otherwise PdfPig.
+                var pgs = WordTextExtractor.TryExtractPages(item.Content, item.Type);
+                if (pgs is null)
                 {
-                    using var pdf = UglyToad.PdfPig.PdfDocument.Open(item.Content);
-                    var pgs = pdf.GetPages().Select(p => p.Text).ToArray();
+                    try
+                    {
+                        using var pdf = UglyToad.PdfPig.PdfDocument.Open(item.Content);
+                        pgs = pdf.GetPages().Select(p => p.Text).ToArray();
+                    }
+                    catch { /* not a valid PDF */ }
+                }
+                if (pgs is not null)
+                {
                     _textCache.Set(item.Id, pgs);
                     for (int i = 0; i < pgs.Length; i++)
                         SearchHighlighter.SearchPage(pgs[i], i + 1, keyword, sb, sentenceRegex);
                 }
-                catch { /* not a valid PDF */ }
             }
 
             item.TextToPreview = sb.ToString();

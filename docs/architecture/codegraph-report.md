@@ -1,9 +1,9 @@
 # CodeGraph Report
 
 **Solution:** Google-Like
-**Generated:** 2026-12-25 16:42
-**Commit:** 6d505ae2b59f43fdae7a1c4b46febaf8a3a16a65
-**Nodes:** 528 | **Edges:** 1 093
+**Generated:** 2026-12-25 17:08
+**Commit:** 233067f42f75c1b33df91b534b7f89e9d2998a10
+**Nodes:** 583 | **Edges:** 1 190
 
 ## Hub Types (highest connectivity)
 
@@ -24,8 +24,8 @@
 
 | Assembly | Nodes | Internal Edges | Cross-boundary Edges |
 |----------|------:|---------------:|--------------------:|
-| Google-Like-Blazor | 255 | 446 | 521 |
-| Google-Like-Blazor.Test | 39 | 45 | 81 |
+| Google-Like-Blazor | 260 | 461 | 548 |
+| Google-Like-Blazor.Test | 49 | 57 | 124 |
 
 ## Domain Clusters
 
